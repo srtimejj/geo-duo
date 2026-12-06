@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Geo Duo</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -13,6 +13,13 @@
       <p>Descubra o país no mapa antes do seu adversário.</p>
       <input id="name" maxlength="16" placeholder="Seu nome" autocomplete="off">
       <div class="row">
+        <select id="rounds" aria-label="Rodadas">
+          <option value="10">10 rodadas</option>
+          <option value="20" selected>20 rodadas</option>
+          <option value="30">30 rodadas</option>
+          <option value="50">50 rodadas</option>
+          <option value="0">Todos os países</option>
+        </select>
         <button id="btn-create">Criar sala</button>
       </div>
       <div class="row">
@@ -24,19 +31,32 @@
 
     <section id="view-lobby" hidden>
       <h2>Sala <span id="room-code"></span></h2>
+      <p id="lobby-rounds"></p>
       <p>Passe o código para o seu adversário e aguarde.</p>
     </section>
 
     <section id="view-game" hidden>
       <div id="scores"></div>
       <div id="info"><span id="round-info"></span><div id="bar"><div id="bar-fill"></div></div></div>
-      <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+      <div id="map-wrap">
+        <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="zoom">
+          <button id="z-in" aria-label="Aproximar">+</button>
+          <button id="z-out" aria-label="Afastar">−</button>
+          <button id="z-fit" aria-label="Centralizar no país">◎</button>
+          <button id="z-world" aria-label="Ver o mundo todo">🌍</button>
+        </div>
+      </div>
+      <p id="hint">Arraste para mover. Use a pinça ou os botões para aproximar e afastar.</p>
       <div id="banner"></div>
       <div class="row">
         <input id="guess" placeholder="Nome do país" autocomplete="off" disabled>
         <button id="btn-guess" disabled>Enviar</button>
       </div>
-      <button id="btn-rematch" hidden>Jogar de novo</button>
+      <div class="row">
+        <button id="btn-rematch" hidden>Jogar de novo</button>
+        <button id="btn-leave" class="secondary">Sair</button>
+      </div>
     </section>
   </main>
   <script src="client.js"></script>
