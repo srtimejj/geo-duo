@@ -4,7 +4,7 @@ const VIEWS = ['menu', 'lobby', 'game'];
 const AMBER = '#ffc14d', OK = '#4cd9a0', BAD = '#ff6b6b';
 
 let ws = null, me = 0, players = [], mode = 'duel', soloKind = 'name', busy = false;
-let lastFit = null, lastTap = null, again = null;
+let mapV = '', queue = Promise.resolve(), lastFit = null, lastTap = null, again = null;
 
 const globe = Globe.create($('globe'), {
   onTap: id => {
@@ -81,7 +81,8 @@ function connect(onOpen) {
   if (ws) { ws.onclose = null; ws.close(); }
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = onOpen;
-  ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch { return; } onMessage(m); };
+  // processa uma mensagem por vez (o onMessage pode esperar o mapa recarregar)
+  ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch { return; } queue = queue.then(() => onMessage(m)).catch(console.error); };
   ws.onclose = () => { $('menu-msg').textContent = 'Conexão encerrada.'; show('menu'); };
 }
 function sendMsg(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
@@ -92,7 +93,11 @@ function leave() {
 }
 const nextSolo = ms => setTimeout(() => { if (ws && mode === 'solo') sendMsg({ t: 'solo-next' }); }, ms);
 
-function onMessage(m) {
+async function onMessage(m) {
+  if (m.mapV && m.mapV !== mapV) {
+    setBanner('Atualizando o mapa...');
+    try { await loadMap(); } catch { setBanner('Não foi possível atualizar o mapa. Recarregue a página.', 'bad'); }
+  }
   switch (m.t) {
     case 'joined':
       mode = 'duel'; me = m.you; players = m.players;
@@ -246,9 +251,11 @@ for (const t of document.querySelectorAll('.tab')) {
 }
 
 async function loadMap() {
-  const res = await fetch('/api/map?v=2');
+  const res = await fetch('/api/map', { cache: 'no-cache' });
   if (!res.ok) throw new Error('mapa indisponível');
-  globe.load(await res.json());
+  const data = await res.json();
+  mapV = data.v;
+  globe.load(data.items);
 }
 show('menu');
 loadMap().catch(() => { $('menu-msg').textContent = 'Falha ao carregar o mapa.'; });

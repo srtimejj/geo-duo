@@ -5,7 +5,8 @@
   const D2R = Math.PI / 180;
   const TAU = Math.PI * 2;
   const MAXZ = 80;
-  const DOT_PX = 14; // país menor que isso na tela (em px) ganha uma bolinha
+  const MICRO_DEG = 3; // país com o maior pedaço menor que isso (graus) é "pequeno" e ganha bolinha, em qualquer zoom
+  const TAP_PX = 14; // enquanto o país mede menos que isso na tela, o toque na bolinha é tolerante
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const wrap = l => ((((l + 180) % 360) + 360) % 360) - 180;
   const vec = (lon, lat) => { const a = lon * D2R, b = lat * D2R, c = Math.cos(b); return [c * Math.cos(a), c * Math.sin(a), Math.sin(b)]; };
@@ -32,7 +33,7 @@
     let vlon = 0, vlat = 0, lastT = 0, raf = 0;
     const stars = (() => { let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; return Array.from({ length: 90 }, () => [r(), r(), 0.3 + r() * 0.7]); })();
 
-    const hasDot = (c, R) => !!c.point || (c.small && c.span * D2R * R < DOT_PX);
+    const tiny = (c, R) => !!c.point || (c.small && c.span * D2R * R < TAP_PX);
     const baseR = () => 0.47 * Math.min(slot.w, slot.h);
     function mat() {
       const lo = view.lon * D2R, la = view.lat * D2R;
@@ -88,6 +89,7 @@
           if (d < minDot) minDot = d;
         }
         c.r = Math.acos(clamp(minDot, -1, 1));
+        c.micro = !!c.point || c.span < MICRO_DEG;
         c.small = !!c.point || Math.max(c.big.maxX - c.big.minX, c.big.maxY - c.big.minY) < 8;
         countries.push(c);
         byId.set(c.id, c);
@@ -225,10 +227,10 @@
         }
       }
 
-      // bolinhas: microestados e ilhas pequenas (somem quando o país fica grande o bastante na tela)
+      // bolinhas: só nos países pequenos, em qualquer zoom
       ctx.lineWidth = 1.2;
       for (const c of countries) {
-        if (!hasDot(c, R)) continue;
+        if (!c.micro) continue;
         const [d, x, y] = proj(m, c.point ? c.pv : c.cv, R, cx, cy);
         if (d <= 0) continue;
         const mk = marks.get(c.id);
@@ -299,21 +301,24 @@
       const ll = unproject(px, py);
       if (!ll) return null;
       const R = baseR() * view.zoom, cx = slot.x + slot.w / 2, cy = slot.y + slot.h / 2, m = mat();
+      let poly = null;
+      for (const c of countries) {
+        for (const p of c.polys) {
+          const b = p.bb;
+          if (ll[0] < b.minX || ll[0] > b.maxX || ll[1] < b.minY || ll[1] > b.maxY) continue;
+          if (inRing(p.rings[0].ll, ll[0], ll[1]) && !p.rings.slice(1).some(r => inRing(r.ll, ll[0], ll[1]))) poly = c.id;
+        }
+      }
+      // país minúsculo na tela: a bolinha mais próxima (até 16 px) tem prioridade sobre o vizinho grande
       let best = null, bd = 16;
       for (const c of countries) {
-        if (!hasDot(c, R)) continue;
+        if (!tiny(c, R)) continue;
         const [d, x, y] = proj(m, c.point ? c.pv : c.cv, R, cx, cy);
         if (d <= 0) continue;
         const dist = Math.hypot(x - px, y - py);
         if (dist < bd) { bd = dist; best = c.id; }
       }
-      if (best !== null) return best;
-      for (const c of countries) for (const p of c.polys) {
-        const b = p.bb;
-        if (ll[0] < b.minX || ll[0] > b.maxX || ll[1] < b.minY || ll[1] > b.maxY) continue;
-        if (inRing(p.rings[0].ll, ll[0], ll[1]) && !p.rings.slice(1).some(r => inRing(r.ll, ll[0], ll[1]))) return c.id;
-      }
-      return null;
+      return best !== null ? best : poly;
     }
 
     const ptrs = new Map();
@@ -364,6 +369,7 @@
 
     return {
       load, useSlot, fit, kick, pick,
+      marked: () => [...marks.keys()],
       world: ms => flyTo(view.lon, 15, 1, ms === undefined ? 700 : ms),
       zoomBy: f => { view.zoom = clamp(view.zoom * f, 1, MAXZ); kick(); },
       mark: (id, color, pulse) => { marks.set(id, { color, pulse: !!pulse }); kick(); },

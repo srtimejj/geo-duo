@@ -3,7 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { randomInt } = require('crypto');
+const { randomInt, createHash } = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -410,7 +410,8 @@ function buildPublicMap(list) {
 }
 
 let countries = [];
-let publicMapJson = '[]';
+let mapVersion = '';
+let publicMapJson = '{"v":"","items":[]}';
 let publicMapGzip = null;
 
 const MIME = {
@@ -428,7 +429,9 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (pathname === '/api/map') {
-    const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', Vary: 'Accept-Encoding' };
+    // Os ids dos países são posições na lista do servidor: o mapa nunca pode ficar preso em cache antigo.
+    const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ETag: `"${mapVersion}"`, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === headers.ETag) { res.writeHead(304, headers).end(); return; }
     if (publicMapGzip && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
       headers['Content-Encoding'] = 'gzip';
       res.writeHead(200, headers);
@@ -548,6 +551,7 @@ function nextRound(room) {
     n: room.round,
     total: room.order.length,
     id: room.current.id,
+    mapV: mapVersion,
     ctx: room.ctx,
     players: scoresOf(room),
   });
@@ -569,6 +573,7 @@ function endRound(room, winnerIdx) {
     winner: winnerIdx,
     answer: room.current.display,
     id: room.current.id,
+    mapV: mapVersion,
     players: scoresOf(room),
   });
   if (room.round >= room.order.length) {
@@ -587,7 +592,7 @@ function cleanName(n) {
 }
 
 // ---------- modo solo (aprender todos os países) ----------
-const soloStats = s => ({ streak: s.streak, done: s.done.size, total: s.total });
+const soloStats = s => ({ streak: s.streak, done: s.done.size, total: s.total, mapV: mapVersion });
 
 function soloNext(ws) {
   const s = ws.solo;
@@ -755,7 +760,9 @@ setInterval(() => {
 readGeoText()
   .then(text => {
     countries = loadCountries(text);
-    publicMapJson = JSON.stringify(buildPublicMap(countries));
+    const items = JSON.stringify(buildPublicMap(countries));
+    mapVersion = createHash('sha1').update(items).digest('hex').slice(0, 10);
+    publicMapJson = `{"v":"${mapVersion}","items":${items}}`;
     publicMapGzip = zlib.gzipSync(Buffer.from(publicMapJson));
     console.log(`[mapa] payload: ${(publicMapJson.length / 1024).toFixed(0)} KB (${(publicMapGzip.length / 1024).toFixed(0)} KB gzip)`);
     if (process.argv.includes('--list')) {
