@@ -3,62 +3,115 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#060d18">
   <title>Geo Duo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Unbounded:wght@500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main>
-    <section id="view-menu">
-      <h1>Geo Duo</h1>
-      <p>Descubra o país no mapa antes do seu adversário.</p>
-      <input id="name" maxlength="16" placeholder="Seu nome" autocomplete="off">
-      <div class="row">
-        <select id="rounds" aria-label="Rodadas">
-          <option value="10">10 rodadas</option>
-          <option value="20" selected>20 rodadas</option>
-          <option value="30">30 rodadas</option>
-          <option value="50">50 rodadas</option>
-          <option value="0">Todos os países</option>
-        </select>
-        <button id="btn-create">Criar sala</button>
+  <canvas id="globe"></canvas>
+  <div id="flash"></div>
+  <main id="ui">
+    <section id="view-menu" class="screen">
+      <header class="brand">
+        <h1>Geo Duo</h1>
+        <p>Ache o país no globo antes do rival.</p>
+      </header>
+      <div class="slot" id="slot-menu"></div>
+      <div class="panel">
+        <input id="name" maxlength="16" placeholder="Seu nome" autocomplete="off">
+        <div class="tabs" role="tablist">
+          <button class="tab on" data-tab="duel" role="tab">Duelo</button>
+          <button class="tab" data-tab="solo" role="tab">Solo</button>
+        </div>
+        <div id="tab-duel">
+          <div class="row">
+            <select id="rounds" aria-label="Rodadas">
+              <option value="10">10 rodadas</option>
+              <option value="20" selected>20 rodadas</option>
+              <option value="30">30 rodadas</option>
+              <option value="50">50 rodadas</option>
+              <option value="0">Todos os países</option>
+            </select>
+            <button id="btn-create">Criar sala</button>
+          </div>
+          <div class="row">
+            <input id="code" maxlength="4" placeholder="CÓDIGO" autocomplete="off">
+            <button id="btn-join" class="alt">Entrar</button>
+          </div>
+        </div>
+        <div id="tab-solo" hidden>
+          <p class="note">Aprenda todos os países: ache no globo e diga o nome. Errou? Ele volta mais tarde.</p>
+          <div class="row">
+            <select id="solo-mode" aria-label="Tipo de exercício">
+              <option value="mix" selected>Misturar os dois</option>
+              <option value="find">Onde fica o país?</option>
+              <option value="name">Qual é o nome do país?</option>
+            </select>
+            <button id="btn-solo">Começar</button>
+          </div>
+        </div>
+        <p id="menu-msg" class="msg"></p>
       </div>
-      <div class="row">
-        <input id="code" maxlength="4" placeholder="CÓDIGO" autocomplete="off">
-        <button id="btn-join">Entrar</button>
-      </div>
-      <p id="menu-msg" class="msg"></p>
     </section>
 
-    <section id="view-lobby" hidden>
-      <h2>Sala <span id="room-code"></span></h2>
-      <p id="lobby-rounds"></p>
-      <p>Passe o código para o seu adversário e aguarde.</p>
+    <section id="view-lobby" class="screen" hidden>
+      <header class="brand"><h2>Sala <span id="room-code"></span></h2><p id="lobby-rounds"></p></header>
+      <div class="slot" id="slot-lobby"></div>
+      <div class="panel">
+        <p class="note">Passe o código para o seu adversário e aguarde.</p>
+        <button id="btn-share">Compartilhar código</button>
+        <button id="btn-lobby-leave" class="alt">Cancelar</button>
+      </div>
     </section>
 
-    <section id="view-game" hidden>
-      <div id="scores"></div>
-      <div id="info"><span id="round-info"></span><div id="bar"><div id="bar-fill"></div></div></div>
-      <div id="map-wrap">
-        <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+    <section id="view-game" class="screen" hidden>
+      <div class="hud">
+        <div id="duel-hud">
+          <div class="card you"><b id="n-you"></b><strong id="s-you">0</strong><em id="k-you"></em></div>
+          <div class="card foe"><b id="n-foe"></b><strong id="s-foe">0</strong><em id="k-foe"></em></div>
+          <div class="tug"><i id="tug-fill"></i></div>
+        </div>
+        <div id="solo-hud" hidden>
+          <div class="card you"><b>Pontos</b><strong id="p-score">0</strong><em id="p-mult"></em></div>
+          <div class="card foe"><b>Dominados</b><strong id="p-done">0</strong><em id="p-total"></em></div>
+          <div class="tug"><i id="p-fill"></i></div>
+        </div>
+        <div id="bar"><div id="bar-fill"></div></div>
+        <p id="prompt"></p>
+      </div>
+      <div class="slot" id="slot-game">
         <div id="zoom">
           <button id="z-in" aria-label="Aproximar">+</button>
           <button id="z-out" aria-label="Afastar">−</button>
-          <button id="z-fit" aria-label="Centralizar no país">◎</button>
-          <button id="z-world" aria-label="Ver o mundo todo">🌍</button>
+          <button id="z-fit" aria-label="Ir ao país">◎</button>
+        </div>
+        <div id="pop"></div>
+      </div>
+      <p id="banner"></p>
+      <div class="dock">
+        <div class="row" id="guess-row">
+          <input id="guess" placeholder="Nome do país" autocomplete="off" disabled>
+          <button id="btn-guess" disabled>Enviar</button>
+        </div>
+        <div class="row">
+          <button id="btn-skip" class="alt" hidden>Pular</button>
+          <button id="btn-leave" class="alt">Sair</button>
         </div>
       </div>
-      <p id="hint">Arraste para mover. Use a pinça ou os botões para aproximar e afastar.</p>
-      <div id="banner"></div>
-      <div class="row">
-        <input id="guess" placeholder="Nome do país" autocomplete="off" disabled>
-        <button id="btn-guess" disabled>Enviar</button>
-      </div>
-      <div class="row">
-        <button id="btn-rematch" hidden>Jogar de novo</button>
-        <button id="btn-leave" class="secondary">Sair</button>
+      <div id="endcard" hidden>
+        <h2 id="end-title"></h2>
+        <div id="end-body"></div>
+        <div class="row">
+          <button id="btn-again">Jogar de novo</button>
+          <button id="btn-end-leave" class="alt">Sair</button>
+        </div>
       </div>
     </section>
   </main>
+  <script src="globe.js"></script>
   <script src="client.js"></script>
 </body>
 </html>

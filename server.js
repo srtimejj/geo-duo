@@ -12,7 +12,12 @@ const DEFAULT_ROUNDS = 20;
 const ROUND_MS = Number(process.env.ROUND_MS) || 25000;
 const COUNTDOWN_MS = Number(process.env.COUNTDOWN_MS) || 2000;
 const BETWEEN_MS = Number(process.env.BETWEEN_MS) || 3500;
-const POINTS = 10;
+const BASE_POINTS = 100; // acerto no duelo
+const SPEED_MAX = 50; // bônus de rapidez: decai linearmente durante a rodada
+const STREAK_STEP = 25; // bônus por vitória seguida (a partir da 2ª)
+const STREAK_CAP = 4;
+const SOLO_BASE = [100, 50]; // pontos por tentativa no solo (2 tentativas)
+const SOLO_SPEED_MS = 10000;
 const CTX_CHOICES = [1.5, 2.5, 4, 7]; // quanto do entorno aparece no zoom inicial de cada rodada
 
 const GEO_PATH = path.join(__dirname, 'countries.geojson');
@@ -21,7 +26,7 @@ const GEO_BASE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector
 const GEO_URLS = process.env.GEO_URL
   ? [process.env.GEO_URL]
   : [GEO_BASE + 'ne_50m_admin_0_countries.geojson', GEO_BASE + 'ne_110m_admin_0_countries.geojson'];
-const STATIC_FILES = new Set(['/index.html', '/style.css', '/client.js']);
+const STATIC_FILES = new Set(['/index.html', '/style.css', '/client.js', '/globe.js']);
 
 const EXCLUDED_NAMES = new Set(['Antarctica']);
 const EXCLUDED_TYPES = new Set(['Dependency', 'Indeterminate', 'Lease']);
@@ -252,7 +257,7 @@ function send(ws, obj) {
 function broadcast(room, obj) {
   for (const p of room.players) send(p.ws, obj);
 }
-const scoresOf = room => room.players.map(p => ({ name: p.name, score: p.score }));
+const scoresOf = room => room.players.map(p => ({ name: p.name, score: p.score, streak: p.streak, best: p.best }));
 
 function makeCode() {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -283,6 +288,7 @@ function createRoom(rounds) {
     current: null,
     ctx: 2.5,
     timer: null,
+    t0: 0,
     rematch: new Set(),
     dead: false,
   };
@@ -318,7 +324,7 @@ function startGame(room) {
   room.state = 'countdown';
   room.round = 0;
   room.rematch.clear();
-  for (const p of room.players) p.score = 0;
+  for (const p of room.players) { p.score = 0; p.streak = 0; p.best = 0; }
   room.order = pickOrder(room);
   broadcast(room, { t: 'start', players: scoresOf(room), ms: COUNTDOWN_MS });
   room.timer = setTimeout(() => nextRound(room), COUNTDOWN_MS);
@@ -330,6 +336,7 @@ function nextRound(room) {
   room.current = countries[room.order[room.round - 1]];
   room.ctx = CTX_CHOICES[randomInt(CTX_CHOICES.length)];
   room.state = 'round';
+  room.t0 = Date.now();
   broadcast(room, {
     t: 'round',
     n: room.round,
@@ -346,11 +353,24 @@ function endRound(room, winnerIdx) {
   if (room.dead || room.state !== 'round') return;
   clearTimeout(room.timer);
   room.state = 'between';
-  if (winnerIdx >= 0) room.players[winnerIdx].score += POINTS;
+  let gain = 0;
+  let ms = 0;
+  room.players.forEach((p, i) => { if (i !== winnerIdx) p.streak = 0; });
+  if (winnerIdx >= 0) {
+    const w = room.players[winnerIdx];
+    ms = Date.now() - room.t0;
+    w.streak++;
+    w.best = Math.max(w.best, w.streak);
+    gain = BASE_POINTS + Math.round(SPEED_MAX * Math.max(0, 1 - ms / ROUND_MS)) + STREAK_STEP * Math.min(STREAK_CAP, w.streak - 1);
+    w.score += gain;
+  }
   broadcast(room, {
     t: 'result',
     winner: winnerIdx,
     answer: room.current.display,
+    gain,
+    ms,
+    id: room.current.id,
     players: scoresOf(room),
   });
   if (room.round >= room.order.length) {
@@ -368,13 +388,80 @@ function cleanName(n) {
   return String(n ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 16) || 'Jogador';
 }
 
+// ---------- modo solo (aprender todos os países) ----------
+const soloMult = s => 1 + Math.min(3, Math.floor((s.streak - 1) / 3));
+const soloStats = s => ({ score: s.score, streak: s.streak, mult: s.streak > 0 ? soloMult(s) : 1, done: s.done.size, total: s.total });
+
+function soloNext(ws) {
+  const s = ws.solo;
+  if (!s.queue.length) {
+    const hard = [...s.misses].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => ({ name: countries[id].display, n }));
+    send(ws, { t: 'solo-end', score: s.score, best: s.best, accuracy: s.asked ? Math.round(100 * s.firstTry / s.asked) : 0, secs: Math.round((Date.now() - s.started) / 1000), total: s.total, hard });
+    ws.solo = null;
+    return;
+  }
+  s.cur = countries[s.queue.shift()];
+  s.kind = s.mode === 'mix' ? (randomInt(2) ? 'find' : 'name') : s.mode;
+  s.attempts = 0;
+  s.t0 = Date.now();
+  const q = { t: 'solo-q', kind: s.kind, ...soloStats(s) };
+  if (s.kind === 'find') q.name = s.cur.display;
+  else { q.id = s.cur.id; q.ctx = CTX_CHOICES[randomInt(CTX_CHOICES.length)]; }
+  send(ws, q);
+}
+
+// ok=true: acertou; ok=false: errou de vez (pulou ou esgotou as tentativas) e o país volta à fila
+function soloResolve(ws, ok, tapped) {
+  const s = ws.solo;
+  const c = s.cur;
+  s.asked++;
+  let gain = 0;
+  if (ok) {
+    s.streak++;
+    s.best = Math.max(s.best, s.streak);
+    const fast = s.attempts === 1 ? Math.round(SPEED_MAX * Math.max(0, 1 - (Date.now() - s.t0) / SOLO_SPEED_MS)) : 0;
+    gain = (SOLO_BASE[s.attempts - 1] + fast) * soloMult(s);
+    s.score += gain;
+    s.done.add(c.id);
+    if (s.attempts === 1) s.firstTry++;
+  } else {
+    s.streak = 0;
+    s.misses.set(c.id, (s.misses.get(c.id) || 0) + 1);
+    s.queue.splice(Math.min(s.queue.length, 3 + randomInt(4)), 0, c.id);
+  }
+  s.cur = null;
+  send(ws, { t: 'solo-res', ok, reveal: !ok, answer: c.display, id: c.id, tapped, gain, attempts: s.attempts, ...soloStats(s) });
+}
+
+function soloAnswer(ws, m) {
+  const s = ws.solo;
+  if (!s || !s.cur) return;
+  let ok;
+  let tapped = null;
+  if (s.kind === 'find') {
+    const id = Number(m.id);
+    if (!Number.isInteger(id) || !countries[id]) return;
+    ok = id === s.cur.id;
+    if (!ok) tapped = countries[id].display;
+  } else {
+    if (typeof m.text !== 'string' || m.text.length > 60) return;
+    ok = s.cur.names.has(normalize(m.text));
+  }
+  s.attempts++;
+  if (ok) return soloResolve(ws, true, null);
+  if (s.attempts >= SOLO_BASE.length) return soloResolve(ws, false, tapped);
+  s.streak = 0;
+  const d = s.cur.display;
+  send(ws, { t: 'solo-res', ok: false, reveal: false, tapped, hint: s.kind === 'name' ? `Começa com ${d[0]} e tem ${d.length} letras.` : null, ...soloStats(s) });
+}
+
 function handle(ws, m) {
   switch (m.t) {
     case 'create': {
-      if (ws.room) return;
+      if (ws.room || ws.solo) return;
       const asked = Number(m.rounds);
       const room = createRoom(ROUND_CHOICES.has(asked) ? asked : DEFAULT_ROUNDS);
-      const p = { ws, name: cleanName(m.name), score: 0 };
+      const p = { ws, name: cleanName(m.name), score: 0, streak: 0, best: 0 };
       room.players.push(p);
       ws.room = room;
       ws.player = p;
@@ -382,13 +469,13 @@ function handle(ws, m) {
       break;
     }
     case 'join': {
-      if (ws.room) return;
+      if (ws.room || ws.solo) return;
       const room = rooms.get(String(m.code ?? '').trim().toUpperCase());
       if (!room || room.state !== 'lobby' || room.players.length >= 2) {
         send(ws, { t: 'error', msg: 'Sala não encontrada ou já cheia.' });
         return;
       }
-      const p = { ws, name: cleanName(m.name), score: 0 };
+      const p = { ws, name: cleanName(m.name), score: 0, streak: 0, best: 0 };
       room.players.push(p);
       ws.room = room;
       ws.player = p;
@@ -403,9 +490,28 @@ function handle(ws, m) {
       const idx = room.players.indexOf(ws.player);
       if (idx < 0) return;
       if (room.current.names.has(normalize(m.text))) endRound(room, idx);
-      else send(ws, { t: 'wrong' });
+      else {
+        send(ws, { t: 'wrong' });
+        const now = Date.now();
+        if (now - (ws.player.lastWrong || 0) > 800) {
+          ws.player.lastWrong = now;
+          for (const q of room.players) if (q !== ws.player) send(q.ws, { t: 'opp-wrong' });
+        }
+      }
       break;
     }
+    case 'solo': {
+      if (ws.room || ws.solo) return;
+      const mode = ['find', 'name', 'mix'].includes(m.mode) ? m.mode : 'mix';
+      ws.solo = { mode, queue: shuffle(countries.map(c => c.id)), total: countries.length, done: new Set(), misses: new Map(),
+        cur: null, kind: 'name', attempts: 0, t0: 0, score: 0, streak: 0, best: 0, asked: 0, firstTry: 0, started: Date.now() };
+      soloNext(ws);
+      break;
+    }
+    case 'solo-ans': soloAnswer(ws, m); break;
+    case 'solo-skip': if (ws.solo && ws.solo.cur) soloResolve(ws, false, null); break;
+    case 'solo-next': if (ws.solo && !ws.solo.cur) soloNext(ws); break;
+    case 'solo-quit': ws.solo = null; break;
     case 'rematch': {
       const room = ws.room;
       if (!room || room.state !== 'ended' || room.players.length !== 2) return;
@@ -422,6 +528,7 @@ wss.on('connection', ws => {
   ws.isAlive = true;
   ws.room = null;
   ws.player = null;
+  ws.solo = null;
   ws.on('pong', () => { ws.isAlive = true; });
   ws.on('error', () => {});
   ws.on('message', (data, isBinary) => {
