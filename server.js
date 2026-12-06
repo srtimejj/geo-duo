@@ -9,15 +9,9 @@ const { WebSocketServer } = require('ws');
 const PORT = Number(process.env.PORT) || 3000;
 const ROUND_CHOICES = new Set([10, 20, 30, 50, 0]); // 0 = todos os países
 const DEFAULT_ROUNDS = 20;
-const ROUND_MS = Number(process.env.ROUND_MS) || 25000;
 const COUNTDOWN_MS = Number(process.env.COUNTDOWN_MS) || 2000;
 const BETWEEN_MS = Number(process.env.BETWEEN_MS) || 3500;
-const BASE_POINTS = 100; // acerto no duelo
-const SPEED_MAX = 50; // bônus de rapidez: decai linearmente durante a rodada
-const STREAK_STEP = 25; // bônus por vitória seguida (a partir da 2ª)
-const STREAK_CAP = 4;
-const SOLO_BASE = [100, 50]; // pontos por tentativa no solo (2 tentativas)
-const SOLO_SPEED_MS = 10000;
+const SOLO_ATTEMPTS = 2; // tentativas por pergunta no solo
 const CTX_CHOICES = [1.5, 2.5, 4, 7]; // quanto do entorno aparece no zoom inicial de cada rodada
 
 const GEO_PATH = path.join(__dirname, 'countries.geojson');
@@ -29,15 +23,12 @@ const GEO_URLS = process.env.GEO_URL
 const STATIC_FILES = new Set(['/index.html', '/style.css', '/client.js', '/globe.js']);
 
 const EXCLUDED_NAMES = new Set(['Antarctica']);
-const EXCLUDED_TYPES = new Set(['Dependency', 'Indeterminate', 'Lease']);
-const MIN_DISPUTED_POP = 100000;
 
 // Microestados e ilhas pequenas. Só entram (como ponto no mapa) se NENHUM dos nomes
 // já existir no arquivo carregado. Coordenadas aproximadas, escritas de memória
 // (margem de ~0,5 grau); NÃO vêm do Natural Earth. Formato: [nome, apelidos, lat, lon].
 const MICRO_EXTRAS = [
   ['Mônaco', ['monaco'], 43.74, 7.42],
-  ['Vaticano', ['cidade do vaticano', 'vatican', 'vatican city', 'santa se'], 41.90, 12.45],
   ['San Marino', ['sao marino'], 43.94, 12.46],
   ['Liechtenstein', [], 47.14, 9.55],
   ['Andorra', [], 42.55, 1.58],
@@ -75,6 +66,216 @@ function normalize(s) {
     .replace(/[^a-z0-9 ]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// Lista oficial do jogo: 193 Estados-membros da ONU + Kosovo (o Kuwait já é membro da ONU). Cada linha traz nomes
+// alternativos (inglês/português) para casar com as propriedades do arquivo do Natural Earth.
+const OFFICIAL = [
+  'Afghanistan|Afeganistão',
+  'Albania|Albânia',
+  'Algeria|Argélia',
+  'Andorra',
+  'Angola',
+  'Antigua and Barbuda|Antígua e Barbuda|Antigua and Barb.',
+  'Argentina',
+  'Armenia|Armênia',
+  'Australia|Austrália',
+  'Austria|Áustria',
+  'Azerbaijan|Azerbaijão',
+  'Bahamas|The Bahamas',
+  'Bahrain|Bahrein',
+  'Bangladesh',
+  'Barbados',
+  'Belarus|Bielorrússia',
+  'Belgium|Bélgica',
+  'Belize',
+  'Benin|Benim',
+  'Bhutan|Butão',
+  'Bolivia|Bolívia',
+  'Bosnia and Herzegovina|Bósnia e Herzegovina|Bosnia and Herz.',
+  'Botswana|Botsuana',
+  'Brazil|Brasil',
+  'Brunei|Brunei Darussalam',
+  'Bulgaria|Bulgária',
+  'Burkina Faso',
+  'Burundi',
+  'Cabo Verde|Cape Verde',
+  'Cambodia|Camboja',
+  'Cameroon|Camarões',
+  'Canada|Canadá',
+  'Central African Republic|República Centro-Africana|Central African Rep.',
+  'Chad|Chade',
+  'Chile',
+  'China',
+  'Colombia|Colômbia',
+  'Comoros|Comores',
+  'Republic of the Congo|Congo|República do Congo|Rep. of the Congo|Congo (Brazzaville)',
+  'Democratic Republic of the Congo|Dem. Rep. Congo|República Democrática do Congo|RD Congo|Congo (Kinshasa)',
+  'Costa Rica',
+  'Ivory Coast|Côte d\'Ivoire|Costa do Marfim',
+  'Croatia|Croácia',
+  'Cuba',
+  'Cyprus|Chipre',
+  'Czechia|Czech Republic|República Tcheca|Tchéquia',
+  'Denmark|Dinamarca',
+  'Djibouti|Djibuti',
+  'Dominica',
+  'Dominican Republic|República Dominicana|Dominican Rep.',
+  'Ecuador|Equador',
+  'Egypt|Egito',
+  'El Salvador',
+  'Equatorial Guinea|Guiné Equatorial|Eq. Guinea',
+  'Eritrea|Eritreia',
+  'Estonia|Estônia',
+  'Eswatini|Swaziland|Essuatíni|Suazilândia',
+  'Ethiopia|Etiópia',
+  'Fiji|Fiji Islands',
+  'Finland|Finlândia',
+  'France|França',
+  'Gabon|Gabão',
+  'Gambia|The Gambia|Gâmbia',
+  'Georgia|Geórgia',
+  'Germany|Alemanha',
+  'Ghana|Gana',
+  'Greece|Grécia',
+  'Grenada|Granada',
+  'Guatemala',
+  'Guinea|Guiné',
+  'Guinea-Bissau|Guiné-Bissau',
+  'Guyana',
+  'Haiti|Haiti',
+  'Honduras',
+  'Hungary|Hungria',
+  'Iceland|Islândia',
+  'India|Índia',
+  'Indonesia|Indonésia',
+  'Iran|Irã',
+  'Iraq|Iraque',
+  'Ireland|Irlanda',
+  'Israel',
+  'Italy|Itália',
+  'Jamaica',
+  'Japan|Japão',
+  'Jordan|Jordânia',
+  'Kazakhstan|Cazaquistão',
+  'Kenya|Quênia',
+  'Kiribati',
+  'Kuwait',
+  'Kyrgyzstan|Quirguistão',
+  'Laos|Lao PDR',
+  'Latvia|Letônia',
+  'Lebanon|Líbano',
+  'Lesotho|Lesoto',
+  'Liberia|Libéria',
+  'Libya|Líbia',
+  'Liechtenstein',
+  'Lithuania|Lituânia',
+  'Luxembourg|Luxemburgo',
+  'Madagascar',
+  'Malawi|Malaui',
+  'Malaysia|Malásia',
+  'Maldives|Maldivas',
+  'Mali',
+  'Malta',
+  'Marshall Islands|Ilhas Marshall|Marshall Is.',
+  'Mauritania|Mauritânia',
+  'Mauritius|Maurício',
+  'Mexico|México',
+  'Micronesia|Federated States of Micronesia|Micronésia',
+  'Moldova|Moldávia',
+  'Monaco|Mônaco',
+  'Mongolia|Mongólia',
+  'Montenegro',
+  'Morocco|Marrocos',
+  'Mozambique|Moçambique',
+  'Myanmar|Burma|Mianmar',
+  'Namibia|Namíbia',
+  'Nauru',
+  'Nepal',
+  'Netherlands|Holanda|Países Baixos',
+  'New Zealand|Nova Zelândia',
+  'Nicaragua',
+  'Niger|Níger',
+  'Nigeria|Nigéria',
+  'North Korea|Dem. Rep. Korea|Coreia do Norte',
+  'North Macedonia|Macedonia|Macedônia do Norte|Macedônia',
+  'Norway|Noruega',
+  'Oman|Omã',
+  'Pakistan|Paquistão',
+  'Palau',
+  'Panama|Panamá',
+  'Papua New Guinea|Papua-Nova Guiné',
+  'Paraguay|Paraguai',
+  'Peru',
+  'Philippines|Filipinas',
+  'Poland|Polônia',
+  'Portugal',
+  'Qatar|Catar',
+  'Romania|Romênia',
+  'Russia|Rússia|Russian Federation',
+  'Rwanda|Ruanda',
+  'Saint Kitts and Nevis|St. Kitts and Nevis|São Cristóvão e Nevis|São Cristóvão e Neves|St. Kitts and Nevis',
+  'Saint Lucia|Santa Lúcia',
+  'Saint Vincent and the Grenadines|São Vicente e Granadinas|St. Vin. and Gren.',
+  'Samoa',
+  'San Marino|São Marino',
+  'Sao Tome and Principe|São Tomé e Príncipe|São Tomé and Príncipe',
+  'Saudi Arabia|Arábia Saudita',
+  'Senegal',
+  'Serbia|Sérvia|Republic of Serbia',
+  'Seychelles|Seicheles',
+  'Sierra Leone|Serra Leoa',
+  'Singapore|Singapura',
+  'Slovakia|Eslováquia',
+  'Slovenia|Eslovênia',
+  'Solomon Islands|Ilhas Salomão|Solomon Is.',
+  'Somalia|Somália',
+  'South Africa|África do Sul',
+  'South Korea|Republic of Korea|Coreia do Sul',
+  'South Sudan|Sudão do Sul|S. Sudan',
+  'Spain|Espanha',
+  'Sri Lanka',
+  'Sudan|Sudão',
+  'Suriname',
+  'Sweden|Suécia',
+  'Switzerland|Suíça',
+  'Syria|Síria',
+  'Tajikistan|Tadjiquistão',
+  'Tanzania|United Republic of Tanzania|Tanzânia',
+  'Thailand|Tailândia',
+  'Timor-Leste|East Timor|Timor Leste',
+  'Togo',
+  'Tonga',
+  'Trinidad and Tobago|Trinidad e Tobago',
+  'Tunisia|Tunísia',
+  'Turkey|Türkiye|Turquia',
+  'Turkmenistan|Turcomenistão',
+  'Tuvalu',
+  'Uganda',
+  'Ukraine|Ucrânia',
+  'United Arab Emirates|Emirados Árabes Unidos',
+  'United Kingdom|Reino Unido',
+  'United States of America|United States|USA|Estados Unidos|EUA',
+  'Uruguay|Uruguai',
+  'Uzbekistan|Uzbequistão',
+  'Vanuatu',
+  'Venezuela',
+  'Vietnam|Viet Nam|Vietnã',
+  'Yemen|Iêmen',
+  'Zambia|Zâmbia',
+  'Zimbabwe|Zimbábue',
+  'Kosovo',
+];
+const OFFICIAL_BY_NAME = new Map();
+OFFICIAL.forEach((row, i) => {
+  for (const n of row.split('|').map(normalize)) {
+    if (OFFICIAL_BY_NAME.has(n) && OFFICIAL_BY_NAME.get(n) !== i) console.warn('[mapa] nome repetido na lista oficial: ' + n);
+    OFFICIAL_BY_NAME.set(n, i);
+  }
+});
+function officialIndex(names) {
+  for (const n of names) if (OFFICIAL_BY_NAME.has(n)) return OFFICIAL_BY_NAME.get(n);
+  return -1;
 }
 
 function geometryCenter(g) {
@@ -123,6 +324,7 @@ function loadCountries(geoText) {
   const includeDeps = process.env.INCLUDE_DEPENDENCIES === '1';
 
   const list = [];
+  const matched = new Set();
   let withoutPt = 0;
   let skipped = 0;
   for (const f of gj.features) {
@@ -130,10 +332,6 @@ function loadCountries(geoText) {
     const g = f.geometry;
     if (!g || (g.type !== 'Polygon' && g.type !== 'MultiPolygon')) continue;
     if (EXCLUDED_NAMES.has(p.ADMIN) || EXCLUDED_NAMES.has(p.NAME)) continue;
-    if (!includeDeps && typeof p.TYPE === 'string') {
-      const lowPopDisputed = p.TYPE === 'Disputed' && !(Number(p.POP_EST) >= MIN_DISPUTED_POP);
-      if (EXCLUDED_TYPES.has(p.TYPE) || lowPopDisputed) { skipped++; continue; }
-    }
 
     const display = p.NAME_PT || p.NAME || p.ADMIN;
     if (typeof display !== 'string' || !display) continue;
@@ -151,6 +349,11 @@ function loadCountries(geoText) {
     }
     names.delete('');
     if (names.size === 0) continue;
+    if (!includeDeps) {
+      const un = officialIndex(names);
+      if (un < 0 || matched.has(un)) { skipped++; continue; }
+      matched.add(un);
+    }
 
     list.push({ id: list.length, display, names, geometry: g, center, point: null });
   }
@@ -163,10 +366,13 @@ function loadCountries(geoText) {
     names.delete('');
     if ([...names].some(n => known.has(n))) continue;
     list.push({ id: list.length, display, names, geometry: null, center: [lon, lat], point: [lon, lat] });
+    matched.add(officialIndex(names));
     for (const n of names) known.add(n);
     added.push(display);
   }
 
+  const missing = OFFICIAL.map((row, i) => (matched.has(i) ? null : row.split('|')[0])).filter(Boolean);
+  console.log(`[mapa] lista oficial: ${OFFICIAL.length} entradas (193 ONU + Kosovo); no jogo: ${includeDeps ? 'todas (INCLUDE_DEPENDENCIES=1)' : matched.size}; ausentes: ${missing.length ? missing.join(', ') : 'nenhuma'}`);
   if (list.length < 10) throw new Error('Países insuficientes no arquivo.');
   console.log(`[mapa] ${list.length} países carregados (${skipped} territórios ignorados, ${withoutPt} sem NAME_PT).`);
   console.log(`[mapa] microestados adicionados como ponto: ${added.length ? added.join(', ') : 'nenhum'}`);
@@ -288,7 +494,7 @@ function createRoom(rounds) {
     current: null,
     ctx: 2.5,
     timer: null,
-    t0: 0,
+    skips: new Set(),
     rematch: new Set(),
     dead: false,
   };
@@ -336,40 +542,32 @@ function nextRound(room) {
   room.current = countries[room.order[room.round - 1]];
   room.ctx = CTX_CHOICES[randomInt(CTX_CHOICES.length)];
   room.state = 'round';
-  room.t0 = Date.now();
+  room.skips.clear();
   broadcast(room, {
     t: 'round',
     n: room.round,
     total: room.order.length,
     id: room.current.id,
     ctx: room.ctx,
-    ms: ROUND_MS,
     players: scoresOf(room),
   });
-  room.timer = setTimeout(() => endRound(room, -1), ROUND_MS);
 }
 
 function endRound(room, winnerIdx) {
   if (room.dead || room.state !== 'round') return;
   clearTimeout(room.timer);
   room.state = 'between';
-  let gain = 0;
-  let ms = 0;
   room.players.forEach((p, i) => { if (i !== winnerIdx) p.streak = 0; });
   if (winnerIdx >= 0) {
     const w = room.players[winnerIdx];
-    ms = Date.now() - room.t0;
+    w.score += 1; // 1 ponto por acerto
     w.streak++;
     w.best = Math.max(w.best, w.streak);
-    gain = BASE_POINTS + Math.round(SPEED_MAX * Math.max(0, 1 - ms / ROUND_MS)) + STREAK_STEP * Math.min(STREAK_CAP, w.streak - 1);
-    w.score += gain;
   }
   broadcast(room, {
     t: 'result',
     winner: winnerIdx,
     answer: room.current.display,
-    gain,
-    ms,
     id: room.current.id,
     players: scoresOf(room),
   });
@@ -389,39 +587,33 @@ function cleanName(n) {
 }
 
 // ---------- modo solo (aprender todos os países) ----------
-const soloMult = s => 1 + Math.min(3, Math.floor((s.streak - 1) / 3));
-const soloStats = s => ({ score: s.score, streak: s.streak, mult: s.streak > 0 ? soloMult(s) : 1, done: s.done.size, total: s.total });
+const soloStats = s => ({ streak: s.streak, done: s.done.size, total: s.total });
 
 function soloNext(ws) {
   const s = ws.solo;
   if (!s.queue.length) {
     const hard = [...s.misses].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, n]) => ({ name: countries[id].display, n }));
-    send(ws, { t: 'solo-end', score: s.score, best: s.best, accuracy: s.asked ? Math.round(100 * s.firstTry / s.asked) : 0, secs: Math.round((Date.now() - s.started) / 1000), total: s.total, hard });
+    send(ws, { t: 'solo-end', best: s.best, accuracy: s.asked ? Math.round(100 * s.firstTry / s.asked) : 0, secs: Math.round((Date.now() - s.started) / 1000), total: s.total, hard });
     ws.solo = null;
     return;
   }
   s.cur = countries[s.queue.shift()];
   s.kind = s.mode === 'mix' ? (randomInt(2) ? 'find' : 'name') : s.mode;
   s.attempts = 0;
-  s.t0 = Date.now();
   const q = { t: 'solo-q', kind: s.kind, ...soloStats(s) };
   if (s.kind === 'find') q.name = s.cur.display;
   else { q.id = s.cur.id; q.ctx = CTX_CHOICES[randomInt(CTX_CHOICES.length)]; }
   send(ws, q);
 }
 
-// ok=true: acertou; ok=false: errou de vez (pulou ou esgotou as tentativas) e o país volta à fila
+// ok=true: acertou (+1 ponto); ok=false: errou de vez (pulou ou esgotou as tentativas) e o país volta à fila
 function soloResolve(ws, ok, tapped) {
   const s = ws.solo;
   const c = s.cur;
   s.asked++;
-  let gain = 0;
   if (ok) {
     s.streak++;
     s.best = Math.max(s.best, s.streak);
-    const fast = s.attempts === 1 ? Math.round(SPEED_MAX * Math.max(0, 1 - (Date.now() - s.t0) / SOLO_SPEED_MS)) : 0;
-    gain = (SOLO_BASE[s.attempts - 1] + fast) * soloMult(s);
-    s.score += gain;
     s.done.add(c.id);
     if (s.attempts === 1) s.firstTry++;
   } else {
@@ -430,7 +622,7 @@ function soloResolve(ws, ok, tapped) {
     s.queue.splice(Math.min(s.queue.length, 3 + randomInt(4)), 0, c.id);
   }
   s.cur = null;
-  send(ws, { t: 'solo-res', ok, reveal: !ok, answer: c.display, id: c.id, tapped, gain, attempts: s.attempts, ...soloStats(s) });
+  send(ws, { t: 'solo-res', ok, reveal: !ok, answer: c.display, id: c.id, tapped, attempts: s.attempts, ...soloStats(s) });
 }
 
 function soloAnswer(ws, m) {
@@ -449,7 +641,7 @@ function soloAnswer(ws, m) {
   }
   s.attempts++;
   if (ok) return soloResolve(ws, true, null);
-  if (s.attempts >= SOLO_BASE.length) return soloResolve(ws, false, tapped);
+  if (s.attempts >= SOLO_ATTEMPTS) return soloResolve(ws, false, tapped);
   s.streak = 0;
   const d = s.cur.display;
   send(ws, { t: 'solo-res', ok: false, reveal: false, tapped, hint: s.kind === 'name' ? `Começa com ${d[0]} e tem ${d.length} letras.` : null, ...soloStats(s) });
@@ -504,7 +696,7 @@ function handle(ws, m) {
       if (ws.room || ws.solo) return;
       const mode = ['find', 'name', 'mix'].includes(m.mode) ? m.mode : 'mix';
       ws.solo = { mode, queue: shuffle(countries.map(c => c.id)), total: countries.length, done: new Set(), misses: new Map(),
-        cur: null, kind: 'name', attempts: 0, t0: 0, score: 0, streak: 0, best: 0, asked: 0, firstTry: 0, started: Date.now() };
+        cur: null, kind: 'name', attempts: 0, streak: 0, best: 0, asked: 0, firstTry: 0, started: Date.now() };
       soloNext(ws);
       break;
     }
@@ -512,6 +704,16 @@ function handle(ws, m) {
     case 'solo-skip': if (ws.solo && ws.solo.cur) soloResolve(ws, false, null); break;
     case 'solo-next': if (ws.solo && !ws.solo.cur) soloNext(ws); break;
     case 'solo-quit': ws.solo = null; break;
+    case 'skip': { // sem cronômetro: a rodada só passa sem ponto se os dois jogadores pedirem para pular
+      const room = ws.room;
+      if (!room || room.state !== 'round') return;
+      const idx = room.players.indexOf(ws.player);
+      if (idx < 0) return;
+      room.skips.add(idx);
+      if (room.skips.size === room.players.length) endRound(room, -1);
+      else for (const q of room.players) send(q.ws, { t: q === ws.player ? 'skip-wait' : 'opp-skip' });
+      break;
+    }
     case 'rematch': {
       const room = ws.room;
       if (!room || room.state !== 'ended' || room.players.length !== 2) return;

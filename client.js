@@ -2,10 +2,9 @@
 const $ = id => document.getElementById(id);
 const VIEWS = ['menu', 'lobby', 'game'];
 const AMBER = '#ffc14d', OK = '#4cd9a0', BAD = '#ff6b6b';
-const SOLO_BONUS_MS = 10000; // janela visual do bônus de rapidez (o servidor calcula o valor)
 
 let ws = null, me = 0, players = [], mode = 'duel', soloKind = 'name', busy = false;
-let timerRaf = 0, lastFit = null, lastTap = null, again = null;
+let lastFit = null, lastTap = null, again = null;
 
 const globe = Globe.create($('globe'), {
   onTap: id => {
@@ -37,18 +36,6 @@ function countTo(el, to) {
   const f = t => { const k = Math.min(1, (t - t0) / 500); el.textContent = Math.round(from + (to - from) * k); if (k < 1) requestAnimationFrame(f); };
   requestAnimationFrame(f);
 }
-function startTimer(ms) {
-  cancelAnimationFrame(timerRaf);
-  const t0 = performance.now(), fill = $('bar-fill');
-  const tick = () => {
-    const left = Math.max(0, 1 - (performance.now() - t0) / ms);
-    fill.style.width = left * 100 + '%';
-    fill.className = left < 0.3 ? 'low' : '';
-    if (left > 0) timerRaf = requestAnimationFrame(tick);
-  };
-  tick();
-}
-function stopTimer() { cancelAnimationFrame(timerRaf); }
 function setInput(on) {
   $('guess').disabled = !on; $('btn-guess').disabled = !on;
   if (on) { $('guess').value = ''; $('guess').focus({ preventScroll: true }); }
@@ -78,15 +65,14 @@ function renderScores(bumpWho) {
   if (bumpWho === me) bump($('s-you').parentElement); else if (bumpWho === 1 - me) bump($('s-foe').parentElement);
 }
 function setSolo(m) {
-  countTo($('p-score'), m.score); countTo($('p-done'), m.done);
-  $('p-mult').textContent = m.mult > 1 ? '×' + m.mult : '';
+  countTo($('p-done'), m.done);
   $('p-total').textContent = '/ ' + m.total;
   $('p-fill').style.width = (m.total ? (m.done / m.total) * 100 : 0) + '%';
 }
 function startSoloUI() {
   mode = 'solo';
   $('duel-hud').hidden = true; $('solo-hud').hidden = false; $('btn-skip').hidden = false;
-  $('endcard').hidden = true; $('p-score').dataset.v = 0; $('p-done').dataset.v = 0;
+  $('endcard').hidden = true; $('p-done').dataset.v = 0;
   show('game');
 }
 
@@ -96,12 +82,11 @@ function connect(onOpen) {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
   ws.onopen = onOpen;
   ws.onmessage = ev => { let m; try { m = JSON.parse(ev.data); } catch { return; } onMessage(m); };
-  ws.onclose = () => { stopTimer(); $('menu-msg').textContent = 'Conexão encerrada.'; show('menu'); };
+  ws.onclose = () => { $('menu-msg').textContent = 'Conexão encerrada.'; show('menu'); };
 }
 function sendMsg(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 function leave() {
-  stopTimer();
-  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+    if (ws) { ws.onclose = null; ws.close(); ws = null; }
   $('menu-msg').textContent = '';
   show('menu');
 }
@@ -118,7 +103,7 @@ function onMessage(m) {
     case 'players': players = m.players; renderScores(); break;
     case 'start':
       mode = 'duel'; players = m.players;
-      $('duel-hud').hidden = false; $('solo-hud').hidden = true; $('btn-skip').hidden = true; $('guess-row').hidden = false;
+      $('duel-hud').hidden = false; $('solo-hud').hidden = true; $('btn-skip').hidden = false; $('btn-skip').disabled = true; $('guess-row').hidden = false;
       $('s-you').dataset.v = 0; $('s-foe').dataset.v = 0;
       show('game'); renderScores();
       $('prompt').textContent = 'Prepare-se...'; setBanner(''); setInput(false);
@@ -127,7 +112,7 @@ function onMessage(m) {
       players = m.players; renderScores();
       $('prompt').textContent = `Rodada ${m.n}/${m.total}`; setBanner('');
       globe.clearMarks(); globe.mark(m.id, AMBER, true); focusCountry(m.id, m.ctx);
-      startTimer(m.ms); setInput(true);
+      setInput(true); $('btn-skip').disabled = false;
       break;
     case 'wrong': {
       const g = $('guess');
@@ -142,29 +127,30 @@ function onMessage(m) {
       break;
     }
     case 'result': {
-      stopTimer(); setInput(false); players = m.players;
+      setInput(false); $('btn-skip').disabled = true; players = m.players;
       renderScores(m.winner);
       globe.clearMarks(); globe.mark(m.id, m.winner === me ? OK : m.winner < 0 ? AMBER : BAD, false);
-      const secs = (m.ms / 1000).toFixed(1);
-      if (m.winner === me) { setBanner(`Você acertou: ${m.answer} (${secs} s)`, 'ok'); flash('ok'); pop('+' + m.gain); vib([40, 40, 80]); }
-      else if (m.winner < 0) setBanner(`Tempo esgotado. Era: ${m.answer}`, 'bad');
-      else { setBanner(`${players[m.winner].name} acertou: ${m.answer} (${secs} s)`, 'bad'); flash('bad'); pop('+' + m.gain, 'bad'); vib(200); }
+      if (m.winner === me) { setBanner(`Você acertou: ${m.answer}`, 'ok'); flash('ok'); pop('+1'); vib([40, 40, 80]); }
+      else if (m.winner < 0) setBanner(`Ninguém acertou. Era: ${m.answer}`, 'bad');
+      else { setBanner(`${players[m.winner].name} acertou: ${m.answer}`, 'bad'); flash('bad'); pop('+1', 'bad'); vib(200); }
       break;
     }
+    case 'skip-wait': setBanner('Pedido enviado. Aguardando o rival aceitar pular...'); break;
+    case 'opp-skip': setBanner('O rival quer pular. Toque em Pular para concordar.'); break;
     case 'end': {
       players = m.players; renderScores();
       const you = players[me], foe = players[1 - me];
       const title = you.score > foe.score ? 'Você venceu!' : you.score < foe.score ? 'Você perdeu' : 'Empate!';
       if (you.score > foe.score) { flash('ok'); vib([80, 60, 80, 60, 160]); }
       endCard(title, [
-        line(you.name + ' (você)', `${you.score} pts, melhor sequência ${you.best}`),
-        line(foe.name, `${foe.score} pts, melhor sequência ${foe.best}`),
+        line(you.name + ' (você)', `${you.score} acertos, melhor sequência ${you.best}`),
+        line(foe.name, `${foe.score} acertos, melhor sequência ${foe.best}`),
       ], () => { sendMsg({ t: 'rematch' }); $('btn-again').disabled = true; });
       break;
     }
     case 'rematch': if (m.count === 1) setBanner('Aguardando o outro jogador aceitar a revanche...'); break;
     case 'left':
-      stopTimer(); $('menu-msg').textContent = 'O outro jogador saiu da sala.';
+      $('menu-msg').textContent = 'O outro jogador saiu da sala.';
       if (ws) { ws.onclose = null; ws.close(); ws = null; }
       show('menu');
       break;
@@ -177,17 +163,16 @@ function onMessage(m) {
       $('guess-row').hidden = m.kind === 'find';
       if (m.kind === 'find') { $('prompt').textContent = `Onde fica ${m.name}?`; setInput(false); lastFit = null; globe.world(); }
       else { $('prompt').textContent = 'Que país é este?'; globe.mark(m.id, AMBER, true); focusCountry(m.id, m.ctx); setInput(true); }
-      startTimer(SOLO_BONUS_MS);
-      break;
+            break;
     }
     case 'solo-res': {
       busy = false; setSolo(m);
       if (m.ok || m.reveal) {
-        stopTimer(); setInput(false); globe.clearMarks();
+        setInput(false); globe.clearMarks();
         globe.mark(m.id, m.ok ? OK : AMBER, !m.ok); focusCountry(m.id, 3);
         if (m.ok) {
           setBanner(m.answer, 'ok'); flash('ok'); vib([40, 40, 80]);
-          pop('+' + m.gain + (m.mult > 1 ? ' ×' + m.mult : ''));
+          pop('+1');
         } else { setBanner(`Era ${m.answer}. Ele volta mais tarde.`, 'bad'); flash('bad'); vib(200); }
         nextSolo(m.ok ? 1300 : 2400);
       } else {
@@ -204,13 +189,13 @@ function onMessage(m) {
       break;
     }
     case 'solo-end': {
-      stopTimer(); setInput(false); globe.clearMarks();
+      setInput(false); globe.clearMarks();
       const rows = [
-        line('Pontos', m.score), line('Acertos de primeira', m.accuracy + '%'),
+        line('Acertos de primeira', m.accuracy + '%'),
         line('Melhor sequência', m.best), line('Tempo', `${Math.floor(m.secs / 60)} min ${m.secs % 60} s`),
       ];
       if (m.hard.length) rows.push(line('Mais difíceis', m.hard.map(h => h.name).join(', ')));
-      endCard(`Você dominou os ${m.total} países!`, rows, startSolo);
+      endCard(`Você acertou os ${m.total} países!`, rows, startSolo);
       break;
     }
   }
@@ -240,7 +225,7 @@ function submitGuess() {
 $('guess').maxLength = 40;
 $('btn-guess').onclick = submitGuess;
 $('guess').addEventListener('keydown', e => { if (e.key === 'Enter') submitGuess(); });
-$('btn-skip').onclick = () => { if (mode === 'solo' && !busy) sendMsg({ t: 'solo-skip' }); };
+$('btn-skip').onclick = () => { if (mode === 'solo') { if (!busy) sendMsg({ t: 'solo-skip' }); } else sendMsg({ t: 'skip' }); };
 $('btn-again').onclick = () => { if (again) again(); };
 for (const id of ['btn-leave', 'btn-end-leave', 'btn-lobby-leave']) $(id).onclick = leave;
 $('btn-share').onclick = async () => {

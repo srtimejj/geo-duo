@@ -40,9 +40,6 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
 @keyframes bump { 30% { transform: scale(1.07); } }
 .tug { grid-column: 1 / -1; height: 8px; border-radius: 4px; overflow: hidden; background: var(--foe); }
 .tug i { display: block; height: 100%; width: 50%; background: var(--you); transition: width .6s cubic-bezier(.2,.9,.3,1.2); }
-#bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
-#bar-fill { height: 100%; width: 100%; background: var(--amber); }
-#bar-fill.low { background: var(--bad); }
 #prompt { margin: .1rem 0 0; text-align: center; font-weight: 700; font-size: 1.1rem; min-height: 1.4em; text-shadow: 0 2px 8px #000; }
 #zoom { position: absolute; right: 0; top: 8px; display: grid; gap: 6px; }
 #zoom button { width: 42px; height: 42px; padding: 0; font-size: 1.2rem; background: var(--card); color: var(--text); border-color: var(--line); pointer-events: auto; }
@@ -73,3 +70,5 @@ input, select, button { min-width: 0; }
 #solo-hud .tug { background: rgba(255,255,255,.12); }
 #solo-hud .tug i { background: var(--ok); width: 0; }
 #tab-duel, #tab-solo { grid-template-columns: minmax(0, 1fr); }
+#solo-hud { grid-template-columns: minmax(0, 1fr); }
+#solo-hud .card em { color: var(--soft); }

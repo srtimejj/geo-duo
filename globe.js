@@ -5,6 +5,7 @@
   const D2R = Math.PI / 180;
   const TAU = Math.PI * 2;
   const MAXZ = 80;
+  const DOT_PX = 14; // país menor que isso na tela (em px) ganha uma bolinha
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const wrap = l => ((((l + 180) % 360) + 360) % 360) - 180;
   const vec = (lon, lat) => { const a = lon * D2R, b = lat * D2R, c = Math.cos(b); return [c * Math.cos(a), c * Math.sin(a), Math.sin(b)]; };
@@ -31,6 +32,7 @@
     let vlon = 0, vlat = 0, lastT = 0, raf = 0;
     const stars = (() => { let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; return Array.from({ length: 90 }, () => [r(), r(), 0.3 + r() * 0.7]); })();
 
+    const hasDot = (c, R) => !!c.point || (c.small && c.span * D2R * R < DOT_PX);
     const baseR = () => 0.47 * Math.min(slot.w, slot.h);
     function mat() {
       const lo = view.lon * D2R, la = view.lat * D2R;
@@ -77,6 +79,7 @@
           c.big = { minX: it.p[0], maxX: it.p[0], minY: it.p[1], maxY: it.p[1] };
         }
         if (!c.big) continue;
+        c.span = Math.max((c.big.maxX - c.big.minX) * Math.cos(((c.big.minY + c.big.maxY) / 2) * D2R), c.big.maxY - c.big.minY);
         const l = Math.hypot(sum[0], sum[1], sum[2]) || 1;
         c.cv = [sum[0] / l, sum[1] / l, sum[2] / l];
         let minDot = 1;
@@ -200,14 +203,6 @@
       ctx.fillStyle = '#2b4b60'; ctx.fill();
       ctx.strokeStyle = 'rgba(8,20,34,.85)'; ctx.lineWidth = 0.7; ctx.stroke();
 
-      // microestados (pontos)
-      for (const c of countries) {
-        if (!c.point) continue;
-        const [d, x, y] = proj(m, c.pv, R, cx, cy);
-        if (d <= 0) continue;
-        ctx.beginPath(); ctx.arc(x, y, clamp(R * 0.004, 2.5, 7), 0, TAU);
-        ctx.fillStyle = marks.has(c.id) ? marks.get(c.id).color : '#2b4b60'; ctx.fill(); ctx.stroke();
-      }
       // destaques (alvo, acerto, erro)
       for (const [id, mk] of marks) {
         const c = byId.get(id);
@@ -228,6 +223,18 @@
             ctx.strokeStyle = mk.color; ctx.lineWidth = 2.5; ctx.stroke();
           }
         }
+      }
+
+      // bolinhas: microestados e ilhas pequenas (somem quando o país fica grande o bastante na tela)
+      ctx.lineWidth = 1.2;
+      for (const c of countries) {
+        if (!hasDot(c, R)) continue;
+        const [d, x, y] = proj(m, c.point ? c.pv : c.cv, R, cx, cy);
+        if (d <= 0) continue;
+        const mk = marks.get(c.id);
+        ctx.beginPath(); ctx.arc(x, y, 3.8, 0, TAU);
+        ctx.fillStyle = mk ? mk.color : '#eaf2fa'; ctx.fill();
+        ctx.strokeStyle = 'rgba(6,13,24,.95)'; ctx.stroke();
       }
 
       // luz e sombra de esfera
@@ -287,15 +294,15 @@
       const lon = view.lon * D2R + (rho === 0 ? 0 : Math.atan2(x * sc, rho * Math.cos(la0) * cc - y * Math.sin(la0) * sc));
       return [wrap(lon / D2R), lat / D2R];
     }
-    // id do país sob o ponto (coordenadas relativas ao canvas) ou null. Países pequenos têm área de toque maior.
+    // id do país sob o ponto (coordenadas relativas ao canvas) ou null. Bolinhas têm área de toque maior que o país.
     function pick(px, py) {
       const ll = unproject(px, py);
       if (!ll) return null;
       const R = baseR() * view.zoom, cx = slot.x + slot.w / 2, cy = slot.y + slot.h / 2, m = mat();
-      let best = null, bd = 20;
+      let best = null, bd = 16;
       for (const c of countries) {
-        if (!c.small) continue;
-        const [d, x, y] = proj(m, c.cv, R, cx, cy);
+        if (!hasDot(c, R)) continue;
+        const [d, x, y] = proj(m, c.point ? c.pv : c.cv, R, cx, cy);
         if (d <= 0) continue;
         const dist = Math.hypot(x - px, y - py);
         if (dist < bd) { bd = dist; best = c.id; }
