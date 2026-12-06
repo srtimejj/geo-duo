@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Geo Duo</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <section id="view-menu">
+      <h1>Geo Duo</h1>
+      <p>Descubra o país no mapa antes do seu adversário.</p>
+      <input id="name" maxlength="16" placeholder="Seu nome" autocomplete="off">
+      <div class="row">
+        <button id="btn-create">Criar sala</button>
+      </div>
+      <div class="row">
+        <input id="code" maxlength="4" placeholder="CÓDIGO" autocomplete="off">
+        <button id="btn-join">Entrar</button>
+      </div>
+      <p id="menu-msg" class="msg"></p>
+    </section>
+
+    <section id="view-lobby" hidden>
+      <h2>Sala <span id="room-code"></span></h2>
+      <p>Passe o código para o seu adversário e aguarde.</p>
+    </section>
+
+    <section id="view-game" hidden>
+      <div id="scores"></div>
+      <div id="info"><span id="round-info"></span><div id="bar"><div id="bar-fill"></div></div></div>
+      <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+      <div id="banner"></div>
+      <div class="row">
+        <input id="guess" placeholder="Nome do país" autocomplete="off" disabled>
+        <button id="btn-guess" disabled>Enviar</button>
+      </div>
+      <button id="btn-rematch" hidden>Jogar de novo</button>
+    </section>
+  </main>
+  <script src="client.js"></script>
+</body>
+</html>
