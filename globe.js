@@ -1,11 +1,10 @@
 'use strict';
 // Globo 3D interativo em canvas 2D (projeção ortográfica). Sem dependências.
-// Entrada: o payload de /api/map ([{id, s:[polígonos[anéis[[lon,lat]]]]} | {id, p:[lon,lat]}]).
+// Entrada: o payload de /api/map ([{id, s:[polígonos[anéis[[lon,lat]]]], d?:1} | {id, p:[lon,lat]}]); d=1 marca país-ilha pequeno (ganha bolinha).
 (function (root) {
   const D2R = Math.PI / 180;
   const TAU = Math.PI * 2;
   const MAXZ = 80;
-  const MICRO_DEG = 3; // país com o maior pedaço menor que isso (graus) é "pequeno" e ganha bolinha, em qualquer zoom
   const TAP_PX = 14; // enquanto o país mede menos que isso na tela, o toque na bolinha é tolerante
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const wrap = l => ((((l + 180) % 360) + 360) % 360) - 180;
@@ -89,7 +88,7 @@
           if (d < minDot) minDot = d;
         }
         c.r = Math.acos(clamp(minDot, -1, 1));
-        c.micro = !!c.point || c.span < MICRO_DEG;
+        c.micro = !!c.point || !!it.d; // bolinha só nos países-ilha pequenos (flag d do servidor) e nos que só existem como ponto
         c.small = !!c.point || Math.max(c.big.maxX - c.big.minX, c.big.maxY - c.big.minY) < 8;
         countries.push(c);
         byId.set(c.id, c);

@@ -58,6 +58,16 @@ const MICRO_EXTRAS = [
   ['Cabo Verde', ['cape verde'], 15.95, -24.00],
 ];
 
+// Países-ilha pequenos: só estes ganham bolinha no globo (além dos que só existem como ponto, acima,
+// que sem bolinha ficariam invisíveis). Nomes em inglês, iguais ao primeiro nome da lista OFFICIAL.
+// Para incluir outro país (ex.: Trinidad e Tobago, Chipre, Fiji), basta acrescentar o nome aqui.
+const ISLAND_DOT_NAMES = [
+  'Antigua and Barbuda', 'Bahrain', 'Barbados', 'Cabo Verde', 'Comoros', 'Dominica', 'Grenada', 'Kiribati',
+  'Maldives', 'Malta', 'Marshall Islands', 'Mauritius', 'Micronesia', 'Nauru', 'Palau', 'Saint Kitts and Nevis',
+  'Saint Lucia', 'Saint Vincent and the Grenadines', 'Samoa', 'Sao Tome and Principe', 'Seychelles', 'Singapore',
+  'Tonga', 'Tuvalu',
+];
+
 function normalize(s) {
   return String(s)
     .normalize('NFD')
@@ -277,6 +287,12 @@ function officialIndex(names) {
   for (const n of names) if (OFFICIAL_BY_NAME.has(n)) return OFFICIAL_BY_NAME.get(n);
   return -1;
 }
+const ISLAND_DOT_IDX = new Set();
+for (const name of ISLAND_DOT_NAMES) {
+  const i = OFFICIAL_BY_NAME.get(normalize(name));
+  if (i === undefined) console.warn('[mapa] ISLAND_DOT_NAMES: nome fora da lista oficial: ' + name);
+  else ISLAND_DOT_IDX.add(i);
+}
 
 function geometryCenter(g) {
   const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
@@ -355,7 +371,7 @@ function loadCountries(geoText) {
       matched.add(un);
     }
 
-    list.push({ id: list.length, display, names, geometry: g, center, point: null });
+    list.push({ id: list.length, display, names, geometry: g, center, point: null, dot: ISLAND_DOT_IDX.has(officialIndex(names)) });
   }
 
   const known = new Set();
@@ -365,7 +381,7 @@ function loadCountries(geoText) {
     const names = new Set([display, ...aliasList, ...(aliases[display] || [])].map(normalize));
     names.delete('');
     if ([...names].some(n => known.has(n))) continue;
-    list.push({ id: list.length, display, names, geometry: null, center: [lon, lat], point: [lon, lat] });
+    list.push({ id: list.length, display, names, geometry: null, center: [lon, lat], point: [lon, lat], dot: true });
     matched.add(officialIndex(names));
     for (const n of names) known.add(n);
     added.push(display);
@@ -375,6 +391,7 @@ function loadCountries(geoText) {
   console.log(`[mapa] lista oficial: ${OFFICIAL.length} entradas (193 ONU + Kosovo); no jogo: ${includeDeps ? 'todas (INCLUDE_DEPENDENCIES=1)' : matched.size}; ausentes: ${missing.length ? missing.join(', ') : 'nenhuma'}`);
   if (list.length < 10) throw new Error('Países insuficientes no arquivo.');
   console.log(`[mapa] ${list.length} países carregados (${skipped} territórios ignorados, ${withoutPt} sem NAME_PT).`);
+  console.log(`[mapa] países-ilha com bolinha: ${list.filter(c => c.dot).map(c => c.display).join(', ') || 'nenhum'}`);
   console.log(`[mapa] microestados adicionados como ponto: ${added.length ? added.join(', ') : 'nenhum'}`);
   return list;
 }
@@ -405,7 +422,7 @@ function buildPublicMap(list) {
       .map(simplifyPolygon)
       .filter(Boolean);
     if (polys.length === 0) return { id: c.id, p: c.center };
-    return { id: c.id, s: polys };
+    return c.dot ? { id: c.id, s: polys, d: 1 } : { id: c.id, s: polys };
   });
 }
 
