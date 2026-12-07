@@ -1,4 +1,4 @@
-:root { color-scheme: dark; --ink:#060d18; --card:rgba(12,24,40,.78); --line:rgba(160,210,255,.16); --amber:#ffc14d; --you:#2ee6c5; --foe:#b28cff; --ok:#4cd9a0; --bad:#ff6b6b; --text:#e8f0f8; --soft:#8fa6bd; }
+:root { color-scheme: dark; --ink:#060d18; --card:rgba(12,24,40,.78); --line:rgba(160,210,255,.16); --amber:#ffc14d; --you:#2ee6c5; --foe:#b28cff; --third:#ff8fb8; --ok:#4cd9a0; --bad:#ff6b6b; --text:#e8f0f8; --soft:#8fa6bd; }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
 body { background: radial-gradient(120% 90% at 50% 30%, #0c2038 0%, var(--ink) 70%); color: var(--text); font-family: Figtree, ui-rounded, system-ui, sans-serif; }
@@ -23,7 +23,7 @@ button.alt { background: transparent; color: var(--text); border-color: var(--li
 button:disabled, input:disabled { opacity: .45; cursor: default; }
 input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--you); outline-offset: 2px; }
 #code { text-transform: uppercase; letter-spacing: .3em; text-align: center; }
-.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: rgba(255,255,255,.05); }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: rgba(255,255,255,.05); }
 .tab { background: transparent; color: var(--soft); border: 0; }
 .tab.on { background: rgba(255,255,255,.12); color: var(--text); }
 .note { margin: 0; color: var(--soft); font-size: .9rem; line-height: 1.4; }
@@ -36,10 +36,15 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
 .card em { font-style: normal; font-weight: 700; color: var(--amber); }
 .card.you strong { color: var(--you); }
 .card.foe strong { color: var(--foe); }
+.card.third strong { color: var(--third); }
+#duel-hud.trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#duel-hud.trio .card { padding: .45rem .6rem; }
+#duel-hud.trio .card strong { font-size: 1.4rem; }
 .card.bump { animation: bump .5s; }
 @keyframes bump { 30% { transform: scale(1.07); } }
-.tug { grid-column: 1 / -1; height: 8px; border-radius: 4px; overflow: hidden; background: var(--foe); }
-.tug i { display: block; height: 100%; width: 50%; background: var(--you); transition: width .6s cubic-bezier(.2,.9,.3,1.2); }
+.tug { grid-column: 1 / -1; display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255,255,255,.12); }
+.tug i { display: block; height: 100%; width: 0; transition: width .6s cubic-bezier(.2,.9,.3,1.2); }
+#tug-you { background: var(--you); } #tug-foe { background: var(--foe); } #tug-third { background: var(--third); }
 #prompt { margin: .1rem 0 0; text-align: center; font-weight: 700; font-size: 1.1rem; min-height: 1.4em; text-shadow: 0 2px 8px #000; }
 #zoom { position: absolute; right: 0; top: 8px; display: grid; gap: 6px; }
 #zoom button { width: 42px; height: 42px; padding: 0; font-size: 1.2rem; background: var(--card); color: var(--text); border-color: var(--line); pointer-events: auto; }

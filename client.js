@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const VIEWS = ['menu', 'lobby', 'game'];
 const AMBER = '#ffc14d', OK = '#4cd9a0', BAD = '#ff6b6b';
 
-let ws = null, me = 0, players = [], mode = 'duel', soloKind = 'name', busy = false;
+let ws = null, me = 0, players = [], size = 2, newSize = 2, mode = 'duel', soloKind = 'name', busy = false;
 let mapV = '', queue = Promise.resolve(), lastFit = null, lastTap = null, again = null;
 
 const globe = Globe.create($('globe'), {
@@ -52,17 +52,28 @@ function endCard(title, rows, onAgain) {
 }
 const focusCountry = (id, ctx) => { lastFit = { id, ctx }; globe.fit(id, ctx); };
 
-// ---------- placar do duelo ----------
+// ---------- placar do duelo e do trio ----------
+const SLOT = ['you', 'foe', 'third']; // eu primeiro, depois os outros na ordem da sala
 function renderScores(bumpWho) {
-  const you = players[me], foe = players[1 - me];
-  if (!you || !foe) return;
-  $('n-you').textContent = you.name + ' (você)'; $('n-foe').textContent = foe.name;
-  countTo($('s-you'), you.score); countTo($('s-foe'), foe.score);
-  $('k-you').textContent = you.streak > 1 ? '🔥' + you.streak : '';
-  $('k-foe').textContent = foe.streak > 1 ? '🔥' + foe.streak : '';
-  const tot = you.score + foe.score;
-  $('tug-fill').style.width = (tot ? (you.score / tot) * 100 : 50) + '%';
-  if (bumpWho === me) bump($('s-you').parentElement); else if (bumpWho === 1 - me) bump($('s-foe').parentElement);
+  if (players.length < 2 || !players[me]) return;
+  const order = [me, ...players.map((_, i) => i).filter(i => i !== me)];
+  const total = players.reduce((a, p) => a + p.score, 0);
+  $('duel-hud').classList.toggle('trio', players.length === 3);
+  $('card-third').hidden = players.length < 3;
+  order.forEach((idx, k) => {
+    const p = players[idx], sl = SLOT[k];
+    $('n-' + sl).textContent = p.name + (idx === me ? ' (você)' : '');
+    countTo($('s-' + sl), p.score);
+    $('k-' + sl).textContent = p.streak > 1 ? '🔥' + p.streak : '';
+    $('tug-' + sl).style.width = (total ? (p.score / total) * 100 : 100 / players.length) + '%';
+    if (idx === bumpWho) bump($('s-' + sl).parentElement);
+  });
+  if (players.length < 3) $('tug-third').style.width = '0%';
+}
+function setLobbyNote() {
+  $('lobby-note').textContent = size === 3
+    ? `Passe o código para os outros dois jogadores e aguarde (${players.length}/3 na sala).`
+    : 'Passe o código para o seu adversário e aguarde.';
 }
 function setSolo(m) {
   countTo($('p-done'), m.done);
@@ -100,16 +111,17 @@ async function onMessage(m) {
   }
   switch (m.t) {
     case 'joined':
-      mode = 'duel'; me = m.you; players = m.players;
+      mode = 'duel'; me = m.you; players = m.players; size = m.size === 3 ? 3 : 2;
       $('room-code').textContent = m.code;
-      $('lobby-rounds').textContent = m.rounds === 0 ? 'Partida com todos os países.' : `Partida de ${m.rounds} rodadas.`;
-      show(players.length < 2 ? 'lobby' : 'game');
+      $('lobby-rounds').textContent = (size === 3 ? 'Trio. ' : '') + (m.rounds === 0 ? 'Partida com todos os países.' : `Partida de ${m.rounds} rodadas.`);
+      setLobbyNote();
+      show(players.length < size ? 'lobby' : 'game');
       break;
-    case 'players': players = m.players; renderScores(); break;
+    case 'players': players = m.players; setLobbyNote(); renderScores(); break;
     case 'start':
       mode = 'duel'; players = m.players;
       $('duel-hud').hidden = false; $('solo-hud').hidden = true; $('btn-skip').hidden = false; $('btn-skip').disabled = true; $('guess-row').hidden = false;
-      $('s-you').dataset.v = 0; $('s-foe').dataset.v = 0;
+      $('s-you').dataset.v = 0; $('s-foe').dataset.v = 0; $('s-third').dataset.v = 0;
       show('game'); renderScores();
       $('prompt').textContent = 'Prepare-se...'; setBanner(''); setInput(false);
       break;
@@ -126,7 +138,7 @@ async function onMessage(m) {
       break;
     }
     case 'opp-wrong': {
-      const txt = `${players[1 - me] ? players[1 - me].name : 'O rival'} errou uma tentativa`;
+      const txt = `${players[m.who] ? players[m.who].name : 'O rival'} errou uma tentativa`;
       setBanner(txt);
       setTimeout(() => { if ($('banner').textContent === txt) setBanner(''); }, 1500);
       break;
@@ -140,22 +152,23 @@ async function onMessage(m) {
       else { setBanner(`${players[m.winner].name} acertou: ${m.answer}`, 'bad'); flash('bad'); pop('+1', 'bad'); vib(200); }
       break;
     }
-    case 'skip-wait': setBanner('Pedido enviado. Aguardando o rival aceitar pular...'); break;
-    case 'opp-skip': setBanner('O rival quer pular. Toque em Pular para concordar.'); break;
+    case 'skip-wait': setBanner(m.of === 2 ? 'Pedido enviado. Aguardando o rival aceitar pular...' : `Pedido enviado (${m.n}/${m.of}). Aguardando os outros aceitarem pular...`); break;
+    case 'opp-skip': setBanner(m.of === 2 ? 'O rival quer pular. Toque em Pular para concordar.' : `${m.n} de ${m.of} querem pular. Toque em Pular para concordar.`); break;
     case 'end': {
       players = m.players; renderScores();
-      const you = players[me], foe = players[1 - me];
-      const title = you.score > foe.score ? 'Você venceu!' : you.score < foe.score ? 'Você perdeu' : 'Empate!';
-      if (you.score > foe.score) { flash('ok'); vib([80, 60, 80, 60, 160]); }
-      endCard(title, [
-        line(you.name + ' (você)', `${you.score} acertos, melhor sequência ${you.best}`),
-        line(foe.name, `${foe.score} acertos, melhor sequência ${foe.best}`),
-      ], () => { sendMsg({ t: 'rematch' }); $('btn-again').disabled = true; });
+      const mine = players[me].score;
+      const rank = 1 + players.filter(p => p.score > mine).length;
+      const tied = players.some((p, i) => i !== me && p.score === mine);
+      const title = rank === 1 ? (tied ? 'Empate!' : 'Você venceu!') : players.length === 2 ? 'Você perdeu' : `Você ficou em ${rank}º lugar`;
+      if (rank === 1 && !tied) { flash('ok'); vib([80, 60, 80, 60, 160]); }
+      const rows = players.map((p, i) => ({ p, i })).sort((x, y) => y.p.score - x.p.score || x.i - y.i)
+        .map(({ p, i }) => line(p.name + (i === me ? ' (você)' : ''), `${p.score} acertos, melhor sequência ${p.best}`));
+      endCard(title, rows, () => { sendMsg({ t: 'rematch' }); $('btn-again').disabled = true; });
       break;
     }
-    case 'rematch': if (m.count === 1) setBanner('Aguardando o outro jogador aceitar a revanche...'); break;
+    case 'rematch': if (m.count < m.of) setBanner(m.of === 2 ? 'Aguardando o outro jogador aceitar a revanche...' : `Revanche: ${m.count}/${m.of} jogadores prontos...`); break;
     case 'left':
-      $('menu-msg').textContent = 'O outro jogador saiu da sala.';
+      $('menu-msg').textContent = size === 3 ? 'Um jogador saiu e a sala foi encerrada.' : 'O outro jogador saiu da sala.';
       if (ws) { ws.onclose = null; ws.close(); ws = null; }
       show('menu');
       break;
@@ -212,7 +225,7 @@ function startSolo() { mode = 'solo'; connect(() => sendMsg({ t: 'solo', mode: $
 $('btn-create').onclick = () => {
   $('menu-msg').textContent = '';
   const rounds = Number($('rounds').value);
-  connect(() => sendMsg({ t: 'create', name: playerName(), rounds }));
+  connect(() => sendMsg({ t: 'create', name: playerName(), rounds, size: newSize }));
 };
 $('btn-join').onclick = () => {
   const code = $('code').value.trim().toUpperCase();
@@ -246,7 +259,13 @@ $('z-fit').onclick = () => (lastFit ? globe.fit(lastFit.id, lastFit.ctx) : globe
 for (const t of document.querySelectorAll('.tab')) {
   t.onclick = () => {
     for (const x of document.querySelectorAll('.tab')) x.classList.toggle('on', x === t);
-    $('tab-duel').hidden = t.dataset.tab !== 'duel'; $('tab-solo').hidden = t.dataset.tab !== 'solo';
+    const multi = t.dataset.tab === 'duel' || t.dataset.tab === 'trio';
+    $('tab-duel').hidden = !multi; $('tab-solo').hidden = multi;
+    if (multi) {
+      newSize = t.dataset.tab === 'trio' ? 3 : 2;
+      $('mode-note').textContent = newSize === 3 ? 'Trio: você contra mais 2 jogadores. A partida começa quando os 3 entrarem.' : 'Duelo: você contra mais 1 jogador.';
+      $('btn-create').textContent = newSize === 3 ? 'Criar sala de trio' : 'Criar sala';
+    }
   };
 }
 

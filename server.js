@@ -29,6 +29,7 @@ const EXCLUDED_NAMES = new Set(['Antarctica']);
 // (margem de ~0,5 grau); NÃO vêm do Natural Earth. Formato: [nome, apelidos, lat, lon].
 const MICRO_EXTRAS = [
   ['Mônaco', ['monaco'], 43.74, 7.42],
+  ['Vaticano', ['vatican', 'vatican city', 'cidade do vaticano', 'santa se', 'holy see'], 41.90, 12.45],
   ['San Marino', ['sao marino'], 43.94, 12.46],
   ['Liechtenstein', [], 47.14, 9.55],
   ['Andorra', [], 42.55, 1.58],
@@ -60,12 +61,12 @@ const MICRO_EXTRAS = [
 
 // Países-ilha pequenos: só estes ganham bolinha no globo (além dos que só existem como ponto, acima,
 // que sem bolinha ficariam invisíveis). Nomes em inglês, iguais ao primeiro nome da lista OFFICIAL.
-// Para incluir outro país (ex.: Trinidad e Tobago, Chipre, Fiji), basta acrescentar o nome aqui.
+// Para incluir ou tirar um país, basta acrescentar ou remover o nome aqui.
 const ISLAND_DOT_NAMES = [
   'Antigua and Barbuda', 'Bahrain', 'Barbados', 'Cabo Verde', 'Comoros', 'Dominica', 'Grenada', 'Kiribati',
   'Maldives', 'Malta', 'Marshall Islands', 'Mauritius', 'Micronesia', 'Nauru', 'Palau', 'Saint Kitts and Nevis',
   'Saint Lucia', 'Saint Vincent and the Grenadines', 'Samoa', 'Sao Tome and Principe', 'Seychelles', 'Singapore',
-  'Tonga', 'Tuvalu',
+  'Tonga', 'Tuvalu', 'Trinidad and Tobago', 'Cyprus', 'Fiji', 'Bahamas', 'Jamaica',
 ];
 
 function normalize(s) {
@@ -78,7 +79,7 @@ function normalize(s) {
     .trim();
 }
 
-// Lista oficial do jogo: 193 Estados-membros da ONU + Kosovo (o Kuwait já é membro da ONU). Cada linha traz nomes
+// Lista oficial do jogo: 197 países = 193 Estados-membros da ONU + Vaticano e Palestina (observadores da ONU) + Taiwan + Kosovo. Cada linha traz nomes
 // alternativos (inglês/português) para casar com as propriedades do arquivo do Natural Earth.
 const OFFICIAL = [
   'Afghanistan|Afeganistão',
@@ -213,6 +214,7 @@ const OFFICIAL = [
   'Oman|Omã',
   'Pakistan|Paquistão',
   'Palau',
+  'Palestine|Palestina|State of Palestine|Estado da Palestina',
   'Panama|Panamá',
   'Papua New Guinea|Papua-Nova Guiné',
   'Paraguay|Paraguai',
@@ -250,6 +252,7 @@ const OFFICIAL = [
   'Sweden|Suécia',
   'Switzerland|Suíça',
   'Syria|Síria',
+  'Taiwan|Formosa|República da China',
   'Tajikistan|Tadjiquistão',
   'Tanzania|United Republic of Tanzania|Tanzânia',
   'Thailand|Tailândia',
@@ -269,6 +272,7 @@ const OFFICIAL = [
   'Uruguay|Uruguai',
   'Uzbekistan|Uzbequistão',
   'Vanuatu',
+  'Vatican City|Vatican|Vaticano|Cidade do Vaticano|Holy See|Santa Sé',
   'Venezuela',
   'Vietnam|Viet Nam|Vietnã',
   'Yemen|Iêmen',
@@ -388,7 +392,7 @@ function loadCountries(geoText) {
   }
 
   const missing = OFFICIAL.map((row, i) => (matched.has(i) ? null : row.split('|')[0])).filter(Boolean);
-  console.log(`[mapa] lista oficial: ${OFFICIAL.length} entradas (193 ONU + Kosovo); no jogo: ${includeDeps ? 'todas (INCLUDE_DEPENDENCIES=1)' : matched.size}; ausentes: ${missing.length ? missing.join(', ') : 'nenhuma'}`);
+  console.log(`[mapa] lista oficial: ${OFFICIAL.length} entradas (197 = 193 ONU + Vaticano + Palestina + Taiwan + Kosovo); no jogo: ${includeDeps ? 'todas (INCLUDE_DEPENDENCIES=1)' : matched.size}; ausentes: ${missing.length ? missing.join(', ') : 'nenhuma'}`);
   if (list.length < 10) throw new Error('Países insuficientes no arquivo.');
   console.log(`[mapa] ${list.length} países carregados (${skipped} territórios ignorados, ${withoutPt} sem NAME_PT).`);
   console.log(`[mapa] países-ilha com bolinha: ${list.filter(c => c.dot).map(c => c.display).join(', ') || 'nenhum'}`);
@@ -502,10 +506,11 @@ function shuffle(a) {
   return a;
 }
 
-function createRoom(rounds) {
+function createRoom(rounds, size) {
   const room = {
     code: makeCode(),
     rounds,
+    size, // 2 = duelo, 3 = trio
     players: [],
     state: 'lobby', // lobby | countdown | round | between | ended
     round: 0,
@@ -674,18 +679,18 @@ function handle(ws, m) {
     case 'create': {
       if (ws.room || ws.solo) return;
       const asked = Number(m.rounds);
-      const room = createRoom(ROUND_CHOICES.has(asked) ? asked : DEFAULT_ROUNDS);
+      const room = createRoom(ROUND_CHOICES.has(asked) ? asked : DEFAULT_ROUNDS, Number(m.size) === 3 ? 3 : 2);
       const p = { ws, name: cleanName(m.name), score: 0, streak: 0, best: 0 };
       room.players.push(p);
       ws.room = room;
       ws.player = p;
-      send(ws, { t: 'joined', code: room.code, you: 0, rounds: room.rounds, players: scoresOf(room) });
+      send(ws, { t: 'joined', code: room.code, you: 0, rounds: room.rounds, size: room.size, players: scoresOf(room) });
       break;
     }
     case 'join': {
       if (ws.room || ws.solo) return;
       const room = rooms.get(String(m.code ?? '').trim().toUpperCase());
-      if (!room || room.state !== 'lobby' || room.players.length >= 2) {
+      if (!room || room.state !== 'lobby' || room.players.length >= room.size) {
         send(ws, { t: 'error', msg: 'Sala não encontrada ou já cheia.' });
         return;
       }
@@ -693,9 +698,9 @@ function handle(ws, m) {
       room.players.push(p);
       ws.room = room;
       ws.player = p;
-      send(ws, { t: 'joined', code: room.code, you: 1, rounds: room.rounds, players: scoresOf(room) });
+      send(ws, { t: 'joined', code: room.code, you: room.players.length - 1, rounds: room.rounds, size: room.size, players: scoresOf(room) });
       broadcast(room, { t: 'players', players: scoresOf(room) });
-      startGame(room);
+      if (room.players.length === room.size) startGame(room);
       break;
     }
     case 'guess': {
@@ -709,7 +714,7 @@ function handle(ws, m) {
         const now = Date.now();
         if (now - (ws.player.lastWrong || 0) > 800) {
           ws.player.lastWrong = now;
-          for (const q of room.players) if (q !== ws.player) send(q.ws, { t: 'opp-wrong' });
+          for (const q of room.players) if (q !== ws.player) send(q.ws, { t: 'opp-wrong', who: idx });
         }
       }
       break;
@@ -726,22 +731,22 @@ function handle(ws, m) {
     case 'solo-skip': if (ws.solo && ws.solo.cur) soloResolve(ws, false, null); break;
     case 'solo-next': if (ws.solo && !ws.solo.cur) soloNext(ws); break;
     case 'solo-quit': ws.solo = null; break;
-    case 'skip': { // sem cronômetro: a rodada só passa sem ponto se os dois jogadores pedirem para pular
+    case 'skip': { // sem cronômetro: a rodada só passa sem ponto se todos os jogadores da sala pedirem para pular
       const room = ws.room;
       if (!room || room.state !== 'round') return;
       const idx = room.players.indexOf(ws.player);
       if (idx < 0) return;
       room.skips.add(idx);
       if (room.skips.size === room.players.length) endRound(room, -1);
-      else for (const q of room.players) send(q.ws, { t: q === ws.player ? 'skip-wait' : 'opp-skip' });
+      else room.players.forEach((q, i) => send(q.ws, { t: room.skips.has(i) ? 'skip-wait' : 'opp-skip', n: room.skips.size, of: room.players.length }));
       break;
     }
     case 'rematch': {
       const room = ws.room;
-      if (!room || room.state !== 'ended' || room.players.length !== 2) return;
+      if (!room || room.state !== 'ended' || room.players.length !== room.size) return;
       room.rematch.add(room.players.indexOf(ws.player));
-      broadcast(room, { t: 'rematch', count: room.rematch.size });
-      if (room.rematch.size === 2) startGame(room);
+      broadcast(room, { t: 'rematch', count: room.rematch.size, of: room.size });
+      if (room.rematch.size === room.size) startGame(room);
       break;
     }
   }

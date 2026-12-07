@@ -24,9 +24,11 @@
         <input id="name" maxlength="16" placeholder="Seu nome" autocomplete="off">
         <div class="tabs" role="tablist">
           <button class="tab on" data-tab="duel" role="tab">Duelo</button>
+          <button class="tab" data-tab="trio" role="tab">Trio</button>
           <button class="tab" data-tab="solo" role="tab">Solo</button>
         </div>
         <div id="tab-duel">
+          <p class="note" id="mode-note">Duelo: você contra mais 1 jogador.</p>
           <div class="row">
             <select id="rounds" aria-label="Rodadas">
               <option value="10">10 rodadas</option>
@@ -61,7 +63,7 @@
       <header class="brand"><h2>Sala <span id="room-code"></span></h2><p id="lobby-rounds"></p></header>
       <div class="slot" id="slot-lobby"></div>
       <div class="panel">
-        <p class="note">Passe o código para o seu adversário e aguarde.</p>
+        <p class="note" id="lobby-note">Passe o código para o seu adversário e aguarde.</p>
         <button id="btn-share">Compartilhar código</button>
         <button id="btn-lobby-leave" class="alt">Cancelar</button>
       </div>
@@ -72,7 +74,8 @@
         <div id="duel-hud">
           <div class="card you"><b id="n-you"></b><strong id="s-you">0</strong><em id="k-you"></em></div>
           <div class="card foe"><b id="n-foe"></b><strong id="s-foe">0</strong><em id="k-foe"></em></div>
-          <div class="tug"><i id="tug-fill"></i></div>
+          <div class="card third" id="card-third" hidden><b id="n-third"></b><strong id="s-third">0</strong><em id="k-third"></em></div>
+          <div class="tug"><i id="tug-you"></i><i id="tug-foe"></i><i id="tug-third"></i></div>
         </div>
         <div id="solo-hud" hidden>
           <div class="card you"><b>Países acertados</b><strong id="p-done">0</strong><em id="p-total"></em></div>
